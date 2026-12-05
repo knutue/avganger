@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Avganger</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Avganger">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+/* VOICE everyday: a small, calm utility you glance at on the way out the door
+   IDEA the departure sign at the stop: line badge in the line's own colour, destination, minutes
+   PICTURE the boards themselves, one card per favourite stop, minutes set large
+   COLOUR iOS grouped ground, white cards, line colours from Entur, tram blue for controls
+   TYPE system font (SF Pro on iPhone) so it feels native; tabular figures for minutes
+   LAYOUT one column up to 640px; header with edit and add; sheet for search */
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f7,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#111,#f2f2f7);--mut:light-dark(#6b6b72,#98989f);--line:light-dark(#e3e3e8,#2c2c2e);--acc:light-dark(#0a5fb0,#3d9bff);--chip:light-dark(#eef0f4,#2c2c2e);--red:light-dark(#c4271b,#ff6b5e);--ok:light-dark(#1d8a3a,#3ddc68)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.top{display:flex;align-items:center;gap:8px;padding:8px 0 4px}
+.top h1{flex:1;margin:0;font-size:34px;line-height:1.05;letter-spacing:-.02em;font-weight:700}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;border-radius:12px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.tb{color:var(--acc);font-size:17px;padding:0 10px}
+.tb.add{font-size:30px;font-weight:300;width:44px;padding:0}
+.sub{color:var(--mut);font-size:13px;margin:0 0 14px;min-height:18px}
+.sub.err{color:var(--red)}
+.card{background:var(--card);border-radius:16px;margin:0 0 16px;overflow:hidden}
+.ch{display:flex;align-items:baseline;gap:8px;padding:14px 16px 8px}
+.ch h2{margin:0;font-size:20px;font-weight:650;flex:1;letter-spacing:-.01em}
+.ch .m{color:var(--mut);font-size:13px;white-space:nowrap}
+.deps{list-style:none;margin:0;padding:0 0 6px}
+.dep{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line)}
+.dep:first-child{border-top:0}
+.ln{min-width:44px;height:36px;padding:0 8px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:18px;background:var(--acc);color:#fff}
+.dest b{display:block;font-weight:600;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dest small{color:var(--mut);font-size:13px;white-space:nowrap}
+.rt{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:1px}
+.late{color:var(--red)}
+.min{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.min.now{color:var(--ok)}
+.none{padding:6px 16px 14px;color:var(--mut);font-size:15px}
+.ed{display:none;padding:4px 16px 14px;border-top:1px solid var(--line)}
+.editing .ed{display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.lbl{font-size:13px;color:var(--mut);width:100%}
+.chip{background:var(--chip);padding:0 14px;min-height:36px;border-radius:18px;font-size:15px}
+.chip[aria-pressed=true]{background:var(--acc);color:#fff}
+.pq{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;border-radius:12px;padding:6px 12px;max-width:100%}
+.pq b{font-weight:600}
+.pq small{font-size:13px;opacity:.75;white-space:normal}
+.ed .hint{font-size:14px}
+.act{display:flex;gap:8px;margin-top:12px}
+.act button{background:var(--chip);padding:0 14px;font-size:15px}
+.act .del{color:var(--red);margin-left:auto}
+.empty{text-align:center;color:var(--mut);padding:48px 16px}
+.empty button{color:var(--acc);font-size:17px}
+dialog{border:0;padding:0;width:min(640px,100%);max-width:100%;max-height:85svh;margin:auto auto 0;border-radius:16px 16px 0 0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.35)}
+.sh{padding:14px 16px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;max-height:85svh}
+.sh header{display:flex;align-items:center}
+.sh h3{flex:1;margin:0;font-size:20px}
+.sh input{width:100%;font:inherit;font-size:17px;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.near{align-self:flex-start;color:var(--acc);padding:0 4px}
+.res{list-style:none;margin:0;padding:0;overflow-y:auto;background:var(--card);border-radius:12px}
+.res:empty{display:none}
+.res button{width:100%;text-align:left;padding:10px 14px;border-radius:0;border-top:1px solid var(--line);display:block}
+.res li:first-child button{border-top:0}
+.res small{display:block;color:var(--mut);font-size:13px}
+.hint{color:var(--mut);font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="top">
+    <h1>Avganger</h1>
+    <button class="tb" id="edit" type="button">Rediger</button>
+    <button class="tb add" id="add" type="button" aria-label="Legg til holdeplass">+</button>
+  </div>
+  <p class="sub" id="status">Henter avganger …</p>
+  <div id="list"></div>
+</div>
+
+<dialog id="dlg">
+  <form class="sh" id="sform" method="dialog">
+    <header><h3>Legg til holdeplass</h3><button class="tb" id="close" type="button">Ferdig</button></header>
+    <input id="q" type="search" placeholder="Søk etter holdeplass" autocomplete="off" enterkeyhint="search">
+    <button class="near" id="near" type="button">Holdeplasser nær meg</button>
+    <p class="hint" id="shint"></p>
+    <ul class="res" id="res"></ul>
+  </form>
+</dialog>
+
+<script>
+{
+const EP = 'https://api.entur.io/journey-planner/v3/graphql';
+const GEO = 'https://api.entur.io/geocoder/v1/';
+const CLIENT = 'privat-avganger';
+const KEY = 'avganger.v1';
+const MODES = {tram:'Trikk', bus:'Buss', metro:'T-bane', rail:'Tog', water:'Båt', coach:'Ekspressbuss', air:'Fly', cableway:'Taubane', funicular:'Kabelbane'};
+const MODE_COL = {tram:'0b91ef', bus:'e60000', metro:'ec700c', rail:'003087', water:'682c88', coach:'75a300'};
+const DEFAULT = [{id:'NSR:StopPlace:58288', name:'Thune', modes:['tram'], count:2, avail:['tram','bus']}];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hex = s => /^[0-9a-f]{6}$/i.test(s || '') ? '#' + s : null;
+const hhmm = d => d.toLocaleTimeString('nb-NO', {hour:'2-digit', minute:'2-digit'});
+
+let favs = load();
+let deps = {};          // id -> [{...}]
+let editing = false;
+let lastOk = null, failed = false;
+
+function load() {
+  try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v)) return v; } catch {}
+  return structuredClone(DEFAULT);
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(favs)); } catch {} }
+
+async function gql(query) {
+  const r = await fetch(EP, {method:'POST', headers:{'Content-Type':'application/json','ET-Client-Name':CLIENT}, body:JSON.stringify({query})});
+  if (!r.ok) throw new Error(r.status);
+  const j = await r.json();
+  if (!j.data) throw new Error('no data');
+  return j.data;
+}
+
+const CALL = `aimedDepartureTime expectedDepartureTime realtime cancellation
+  destinationDisplay { frontText } quay { id publicCode }
+  serviceJourney { id line { publicCode transportMode presentation { colour textColour } } }`;
+
+// Én forespørsel for alle favorittene, med alias per holdeplass. Er det valgt
+// plattformer, spørres hver plattform for seg og avgangene flettes etterpå.
+async function refresh() {
+  if (!favs.length) { render(); return; }
+  const parts = favs.map((f, i) => {
+    const modes = (f.modes || []).filter(m => MODES[m]);
+    const args = `numberOfDepartures:${(f.count || 2) + 4}, timeRange:86400` + (modes.length ? `, whiteListedModes:[${modes.join(',')}]` : '');
+    const quays = f.quays || [];
+    if (!quays.length) return `s${i}: stopPlace(id:${JSON.stringify(f.id)}) { transportMode estimatedCalls(${args}) { ${CALL} } }`;
+    return `s${i}: stopPlace(id:${JSON.stringify(f.id)}) { transportMode }\n` +
+      quays.map((q, k) => `s${i}_${k}: quay(id:${JSON.stringify(q)}) { estimatedCalls(${args}) { ${CALL} } }`).join('\n');
+  });
+  try {
+    const data = await gql(`{ ${parts.join('\n')} }`);
+    favs.forEach((f, i) => {
+      const sp = data['s' + i];
+      if (!sp) { deps[f.id] = []; return; }
+      if (Array.isArray(sp.transportMode)) f.avail = [...new Set(sp.transportMode)].filter(m => MODES[m]);
+      let calls = sp.estimatedCalls || [];
+      if (f.quays?.length) {
+        calls = f.quays.flatMap((q, k) => data[`s${i}_${k}`]?.estimatedCalls || [])
+          .sort((a, b) => new Date(a.expectedDepartureTime) - new Date(b.expectedDepartureTime));
+      }
+      deps[f.id] = calls.filter(c => !c.cancellation).map(c => ({
+        key: c.serviceJourney.id + c.aimedDepartureTime,
+        line: c.serviceJourney.line.publicCode || '',
+        mode: c.serviceJourney.line.transportMode,
+        bg: hex(c.serviceJourney.line.presentation?.colour) || '#' + (MODE_COL[c.serviceJourney.line.transportMode] || '0a5fb0'),
+        fg: hex(c.serviceJourney.line.presentation?.textColour) || '#fff',
+        dest: c.destinationDisplay?.frontText || '',
+        quay: c.quay?.publicCode || '',
+        aimed: new Date(c.aimedDepartureTime),
+        exp: new Date(c.expectedDepartureTime),
+        rt: c.realtime
+      }));
+    });
+    save();
+    lastOk = new Date(); failed = false;
+  } catch (e) { failed = true; }
+  render();
+}
+
+// Plattformene på en holdeplass, med linjer og retninger, til valgene i redigering.
+const quayInfo = {};   // stopId -> [{id, code, modes, dest}] | 'loading' | 'error'
+async function loadQuays() {
+  const need = favs.filter(f => !Array.isArray(quayInfo[f.id]) && quayInfo[f.id] !== 'loading');
+  if (!need.length) return;
+  need.forEach(f => quayInfo[f.id] = 'loading');
+  const q = need.map((f, i) => `s${i}: stopPlace(id:${JSON.stringify(f.id)}) { quays(filterByInUse:true) { id publicCode
+    estimatedCalls(numberOfDepartures:20, timeRange:86400) { destinationDisplay { frontText } serviceJourney { line { publicCode transportMode } } } } }`).join('\n');
+  try {
+    const data = await gql(`{ ${q} }`);
+    need.forEach((f, i) => {
+      const quays = data['s' + i]?.quays || [];
+      quayInfo[f.id] = quays.map(qu => {
+        const calls = qu.estimatedCalls || [];
+        return {
+          id: qu.id,
+          code: qu.publicCode || '',
+          modes: [...new Set(calls.map(c => c.serviceJourney.line.transportMode))],
+          dest: [...new Set(calls.map(c => `${c.serviceJourney.line.publicCode} ${c.destinationDisplay?.frontText || ''}`.trim()))].slice(0, 3)
+        };
+      }).sort((a, b) => a.code.localeCompare(b.code, 'nb', {numeric: true}));
+    });
+  } catch { need.forEach(f => quayInfo[f.id] = 'error'); }
+  render();
+}
+
+function quayLabel(q, k) { return (q.modes.includes('rail') ? 'Spor ' : 'Plattform ') + (q.code || k + 1); }
+
+function quayChips(f) {
+  const info = quayInfo[f.id];
+  if (info === 'error') return '<span class="hint">Klarte ikke å hente plattformene.</span>';
+  if (!Array.isArray(info)) return '<span class="hint">Henter plattformer …</span>';
+  const sel = f.quays || [];
+  // Vis bare plattformer med avganger for valgte transportmidler (og alltid de som er valgt).
+  const shown = info.map((q, k) => ({q, k})).filter(({q}) =>
+    sel.includes(q.id) || (q.dest.length && (!f.modes?.length || q.modes.some(m => f.modes.includes(m)))));
+  if (shown.length < 2 && !sel.length) return '<span class="hint">Bare én plattform med avganger her.</span>';
+  return `<button type="button" class="chip" data-a="allq" aria-pressed="${!sel.length}">Alle</button>` +
+    shown.map(({q, k}) => `<button type="button" class="chip pq" data-a="quay" data-q="${esc(q.id)}" aria-pressed="${sel.includes(q.id)}">
+      <b>${esc(quayLabel(q, k))}</b><small>${esc(q.dest.join(', ') || 'Ingen avganger nå')}</small></button>`).join('');
+}
+
+function countdown(d, now) {
+  const s = (d - now) / 1000;
+  if (s < 60) return 'Nå';
+  const m = Math.floor(s / 60);
+  return m >= 60 ? hhmm(d) : m + ' min';
+}
+
+function depRow(d, now) {
+  const delay = Math.round((d.exp - d.aimed) / 60000);
+  const meta = [hhmm(d.exp)];
+  if (d.quay) meta.push((d.mode === 'rail' ? 'Spor ' : 'Plattform ') + esc(d.quay));
+  let info = meta.join(' · ');
+  if (d.rt && delay > 0) info += ` · <span class="late">+${delay} min</span>`;
+  if (!d.rt) info += ' · rutetid';
+  const cd = countdown(d.exp, now);
+  return `<li class="dep">
+    <span class="ln" style="background:${d.bg};color:${d.fg}">${esc(d.line)}</span>
+    <span class="dest"><b>${esc(d.dest)}</b><small>${d.rt ? '<span class="rt" title="Sanntid"></span>' : ''}${info}</small></span>
+    <span class="min${cd === 'Nå' ? ' now' : ''}">${cd}</span></li>`;
+}
+
+function card(f, i, now) {
+  const list = (deps[f.id] || []).filter(d => d.exp > now - 30000).slice(0, f.count || 2);
+  const modes = [f.modes?.length ? f.modes.map(m => MODES[m]).join(', ') : 'Alle',
+    ...(f.quays || []).map(q => f.qn?.[q] || 'Plattform')].join(' · ');
+  const loaded = f.id in deps;
+  const avail = f.avail?.length ? f.avail : Object.keys(MODES).slice(0, 5);
+  const body = list.length ? `<ol class="deps">${list.map(d => depRow(d, now)).join('')}</ol>`
+    : `<p class="none">${loaded ? 'Ingen avganger de neste 24 timene.' : 'Henter …'}</p>`;
+  return `<section class="card" data-i="${i}">
+    <div class="ch"><h2>${esc(f.name)}</h2><span class="m">${esc(modes)}</span></div>
+    ${body}
+    <div class="ed">
+      <div class="row"><span class="lbl">Transportmidler</span>
+        <button type="button" class="chip" data-a="all" aria-pressed="${!f.modes?.length}">Alle</button>
+        ${avail.map(m => `<button type="button" class="chip" data-a="mode" data-m="${m}" aria-pressed="${!!f.modes?.includes(m)}">${MODES[m]}</button>`).join('')}
+      </div>
+      <div class="row"><span class="lbl">Plattform</span>${quayChips(f)}</div>
+      <div class="row"><span class="lbl">Antall avganger</span>
+        ${[2, 4, 6].map(n => `<button type="button" class="chip" data-a="count" data-n="${n}" aria-pressed="${(f.count || 2) === n}">${n}</button>`).join('')}
+      </div>
+      <div class="act">
+        <button type="button" data-a="up" ${i === 0 ? 'disabled' : ''} aria-label="Flytt opp">↑</button>
+        <button type="button" data-a="down" ${i === favs.length - 1 ? 'disabled' : ''} aria-label="Flytt ned">↓</button>
+        <button type="button" class="del" data-a="del">Fjern</button>
+      </div>
+    </div></section>`;
+}
+
+function render() {
+  const now = Date.now();
+  $('app').classList.toggle('editing', editing);
+  $('edit').textContent = editing ? 'Ferdig' : 'Rediger';
+  $('list').innerHTML = favs.length ? favs.map((f, i) => card(f, i, now)).join('')
+    : `<div class="empty"><p>Ingen favoritter ennå.</p><button type="button" data-a="open">Legg til en holdeplass</button></div>`;
+  const st = $('status');
+  st.classList.toggle('err', failed);
+  st.textContent = failed ? 'Fikk ikke kontakt med Entur. Prøver igjen snart.'
+    : lastOk ? `Oppdatert ${hhmm(lastOk)} · sanntid fra Entur` : 'Henter avganger …';
+}
+
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'open') return openSheet();
+  const i = +b.closest('.card').dataset.i, f = favs[i];
+  let refetch = false;
+  switch (b.dataset.a) {
+    case 'all': f.modes = []; refetch = true; break;
+    case 'mode': {
+      const m = b.dataset.m, s = new Set(f.modes || []);
+      s.has(m) ? s.delete(m) : s.add(m);
+      f.modes = [...s]; refetch = true; break;
+    }
+    case 'count': f.count = +b.dataset.n; refetch = true; break;
+    case 'allq': f.quays = []; f.qn = {}; refetch = true; break;
+    case 'quay': {
+      const q = b.dataset.q, s = new Set(f.quays || []);
+      s.has(q) ? s.delete(q) : s.add(q);
+      f.quays = [...s];
+      f.qn = {...(f.qn || {}), [q]: b.querySelector('b').textContent};
+      refetch = true; break;
+    }
+    case 'up': [favs[i - 1], favs[i]] = [favs[i], favs[i - 1]]; break;
+    case 'down': [favs[i + 1], favs[i]] = [favs[i], favs[i + 1]]; break;
+    case 'del': favs.splice(i, 1); delete deps[f.id]; break;
+  }
+  save(); render();
+  if (refetch) { delete deps[f.id]; refresh(); }
+});
+
+$('edit').onclick = () => { editing = !editing; render(); if (editing) loadQuays(); };
+
+// ---- Søk ----
+const dlg = $('dlg');
+function openSheet() { $('q').value = ''; $('res').innerHTML = ''; $('shint').textContent = ''; dlg.showModal(); setTimeout(() => $('q').focus(), 50); }
+$('add').onclick = openSheet;
+$('close').onclick = () => dlg.close();
+$('sform').onsubmit = e => e.preventDefault();
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+let results = [];
+function showResults(list, hint) {
+  results = list;
+  $('shint').textContent = hint || '';
+  $('res').innerHTML = list.map((r, k) => `<li><button type="button" data-k="${k}">${esc(r.name)}<small>${esc(r.sub)}</small></button></li>`).join('');
+}
+function toResults(json) {
+  return (json.features || []).filter(f => String(f.properties.id).startsWith('NSR:StopPlace:')).map(f => {
+    const p = f.properties;
+    const CAT = {bus:'Buss', tram:'Trikk', metro:'T-bane', rail:'Tog', ferry:'Båt', harbour:'Båt', coach:'Ekspressbuss', airport:'Fly'};
+    const cats = [...new Set((p.category || []).map(c => CAT[c.replace(/^onstreet|Station$|Stop$|Port$/g, '').toLowerCase()]).filter(Boolean))];
+    const sub = [p.locality || p.county, p.distance != null ? Math.round(p.distance * 1000) + ' m' : ''].filter(Boolean).join(' · ');
+    return {id: p.id, name: p.name, sub: sub + (cats.length ? ' · ' + cats.join(', ') : '')};
+  });
+}
+let timer, seq = 0;
+$('q').addEventListener('input', () => {
+  clearTimeout(timer);
+  const q = $('q').value.trim();
+  if (q.length < 2) { showResults([]); return; }
+  timer = setTimeout(async () => {
+    const my = ++seq;
+    try {
+      const r = await fetch(`${GEO}autocomplete?text=${encodeURIComponent(q)}&layers=venue&size=12&lang=no`, {headers:{'ET-Client-Name':CLIENT}});
+      const list = toResults(await r.json());
+      if (my === seq) showResults(list, list.length ? '' : 'Fant ingen holdeplasser.');
+    } catch { if (my === seq) showResults([], 'Søket feilet. Sjekk nettforbindelsen.'); }
+  }, 250);
+});
+$('near').onclick = () => {
+  if (!navigator.geolocation) return showResults([], 'Posisjon er ikke tilgjengelig her.');
+  showResults([], 'Finner posisjonen din …');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const {latitude:la, longitude:lo} = pos.coords;
+      const r = await fetch(`${GEO}reverse?point.lat=${la}&point.lon=${lo}&boundary.circle.radius=1&size=15&layers=venue`, {headers:{'ET-Client-Name':CLIENT}});
+      const list = toResults(await r.json());
+      showResults(list, list.length ? '' : 'Ingen holdeplasser innen 1 km.');
+    } catch { showResults([], 'Søket feilet.'); }
+  }, () => showResults([], 'Fikk ikke tilgang til posisjonen.'), {enableHighAccuracy:true, timeout:10000});
+};
+$('res').addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  const r = results[+b.dataset.k];
+  if (!favs.some(f => f.id === r.id)) favs.push({id: r.id, name: r.name, modes: [], count: 2});
+  save(); dlg.close(); render(); refresh();
+  if (editing) loadQuays();
+});
+
+// ---- Oppdatering ----
+render();
+refresh();
+setInterval(refresh, 30000);
+setInterval(render, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+}
+</script>
+</body>
+</html>
