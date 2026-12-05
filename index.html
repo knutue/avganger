@@ -114,14 +114,18 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const hex = s => /^[0-9a-f]{6}$/i.test(s || '') ? '#' + s : null;
 const hhmm = d => d.toLocaleTimeString('nb-NO', {hour:'2-digit', minute:'2-digit'});
 
+const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 let favs = load();
 let deps = {};          // id -> [{...}]
 let editing = false;
 let lastOk = null, failed = false;
 
 function load() {
-  try { const v = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(v)) return v; } catch {}
-  return structuredClone(DEFAULT);
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (!Array.isArray(v)) v = structuredClone(DEFAULT);
+  v.forEach(f => { if (!f.key) f.key = newKey(); });
+  return v;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(favs)); } catch {} }
 
@@ -153,14 +157,14 @@ async function refresh() {
     const data = await gql(`{ ${parts.join('\n')} }`);
     favs.forEach((f, i) => {
       const sp = data['s' + i];
-      if (!sp) { deps[f.id] = []; return; }
+      if (!sp) { deps[f.key] = []; return; }
       if (Array.isArray(sp.transportMode)) f.avail = [...new Set(sp.transportMode)].filter(m => MODES[m]);
       let calls = sp.estimatedCalls || [];
       if (f.quays?.length) {
         calls = f.quays.flatMap((q, k) => data[`s${i}_${k}`]?.estimatedCalls || [])
           .sort((a, b) => new Date(a.expectedDepartureTime) - new Date(b.expectedDepartureTime));
       }
-      deps[f.id] = calls.filter(c => !c.cancellation).map(c => ({
+      deps[f.key] = calls.filter(c => !c.cancellation).map(c => ({
         key: c.serviceJourney.id + c.aimedDepartureTime,
         line: c.serviceJourney.line.publicCode || '',
         mode: c.serviceJourney.line.transportMode,
@@ -182,7 +186,7 @@ async function refresh() {
 // Plattformene på en holdeplass, med linjer og retninger, til valgene i redigering.
 const quayInfo = {};   // stopId -> [{id, code, modes, dest}] | 'loading' | 'error'
 async function loadQuays() {
-  const need = favs.filter(f => !Array.isArray(quayInfo[f.id]) && quayInfo[f.id] !== 'loading');
+  const need = favs.filter((f, i) => !Array.isArray(quayInfo[f.id]) && quayInfo[f.id] !== 'loading' && favs.findIndex(g => g.id === f.id) === i);
   if (!need.length) return;
   need.forEach(f => quayInfo[f.id] = 'loading');
   const q = need.map((f, i) => `s${i}: stopPlace(id:${JSON.stringify(f.id)}) { quays(filterByInUse:true) { id publicCode
@@ -243,10 +247,10 @@ function depRow(d, now) {
 }
 
 function card(f, i, now) {
-  const list = (deps[f.id] || []).filter(d => d.exp > now - 30000).slice(0, f.count || 2);
+  const list = (deps[f.key] || []).filter(d => d.exp > now - 30000).slice(0, f.count || 2);
   const modes = [f.modes?.length ? f.modes.map(m => MODES[m]).join(', ') : 'Alle',
     ...(f.quays || []).map(q => f.qn?.[q] || 'Plattform')].join(' · ');
-  const loaded = f.id in deps;
+  const loaded = f.key in deps;
   const avail = f.avail?.length ? f.avail : Object.keys(MODES).slice(0, 5);
   const body = list.length ? `<ol class="deps">${list.map(d => depRow(d, now)).join('')}</ol>`
     : `<p class="none">${loaded ? 'Ingen avganger de neste 24 timene.' : 'Henter …'}</p>`;
@@ -265,6 +269,7 @@ function card(f, i, now) {
       <div class="act">
         <button type="button" data-a="up" ${i === 0 ? 'disabled' : ''} aria-label="Flytt opp">↑</button>
         <button type="button" data-a="down" ${i === favs.length - 1 ? 'disabled' : ''} aria-label="Flytt ned">↓</button>
+        <button type="button" data-a="dup">Kopier</button>
         <button type="button" class="del" data-a="del">Fjern</button>
       </div>
     </div></section>`;
@@ -306,10 +311,11 @@ $('list').addEventListener('click', e => {
     }
     case 'up': [favs[i - 1], favs[i]] = [favs[i], favs[i - 1]]; break;
     case 'down': [favs[i + 1], favs[i]] = [favs[i], favs[i + 1]]; break;
-    case 'del': favs.splice(i, 1); delete deps[f.id]; break;
+    case 'del': favs.splice(i, 1); delete deps[f.key]; break;
+    case 'dup': favs.splice(i + 1, 0, {...structuredClone(f), key: newKey()}); refetch = true; break;
   }
   save(); render();
-  if (refetch) { delete deps[f.id]; refresh(); }
+  if (refetch) { delete deps[f.key]; refresh(); }
 });
 
 $('edit').onclick = () => { editing = !editing; render(); if (editing) loadQuays(); };
@@ -367,7 +373,7 @@ $('res').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]');
   if (!b) return;
   const r = results[+b.dataset.k];
-  if (!favs.some(f => f.id === r.id)) favs.push({id: r.id, name: r.name, modes: [], count: 2});
+  favs.push({key: newKey(), id: r.id, name: r.name, modes: [], count: 2});
   save(); dlg.close(); render(); refresh();
   if (editing) loadQuays();
 });
